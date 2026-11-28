@@ -14,8 +14,6 @@
     mode: 'practice', // 'practice' | 'exam'
     viewMode: 'list', // 'list' | 'focus'
     activeDeck: 'all',
-    shuffleQ: false,
-    shuffleOpt: true,
     session: null,
   };
 
@@ -80,13 +78,12 @@
     } catch {
       state.history = [];
     }
-    renderDeckGrid();
+    populateDeckDropdown();
     updateWrongUI();
   }
 
   function saveWrongIds() {
     localStorage.setItem(STORAGE_KEYS.WRONG_IDS, JSON.stringify([...state.wrongIds]));
-    renderDeckGrid();
     updateWrongUI();
   }
 
@@ -107,72 +104,50 @@
   }
 
   function updateWrongUI() {
-    $('btnClearWrong').classList.toggle('hidden', state.wrongIds.size === 0);
+    const cnt = state.wrongIds.size;
+    $('wrongCountBadge').textContent = cnt;
+    $('btnWrongDeck').classList.toggle('hidden', cnt === 0);
+    $('btnClearWrong').classList.toggle('hidden', cnt === 0);
   }
 
-  // ==================== DECK SELECTOR ====================
-  function renderDeckGrid() {
-    const grid = $('deckGrid');
+  function populateDeckDropdown() {
+    const select = $('selectDeck');
     const topicCounts = new Map();
     state.allQuestions.forEach((q) => topicCounts.set(q.topic, (topicCounts.get(q.topic) || 0) + 1));
 
-    const decks = [
-      { id: 'all', title: `Toàn bộ đề CK-TN (${state.allQuestions.length} câu)`, sub: 'Câu 2 – Câu 50 • Đủ mọi chuyên đề' },
-      { id: 'random25', title: 'Đề thi thử ngẫu nhiên (25 câu)', sub: 'Xáo trộn ngẫu nhiên từ đề CK-TN' },
-      {
-        id: 'wrong',
-        title: `Ôn lại câu hay sai (${state.wrongIds.size})`,
-        sub: state.wrongIds.size > 0 ? 'Làm đúng lại sẽ tự gỡ khỏi danh sách' : 'Chưa có câu sai nào được lưu',
-        disabled: state.wrongIds.size === 0,
-      },
-    ];
-
+    select.innerHTML = `
+      <option value="all">Toàn bộ đề (${state.allQuestions.length} câu)</option>
+      <option value="random25">Đề thi thử ngẫu nhiên (25 câu)</option>
+    `;
     for (const [topic, cnt] of topicCounts.entries()) {
-      decks.push({ id: `topic:${topic}`, title: topic, sub: `${cnt} câu hỏi • Luyện chuyên sâu` });
+      const opt = document.createElement('option');
+      opt.value = `topic:${topic}`;
+      opt.textContent = `Chuyên đề: ${topic} (${cnt} câu)`;
+      select.appendChild(opt);
     }
-
-    grid.innerHTML = '';
-    decks.forEach((d) => {
-      const isAct = state.activeDeck === d.id;
-      const card = document.createElement('div');
-      card.className = `deck-card ${isAct ? 'active' : ''}`;
-      card.innerHTML = `
-        <div class="deck-card-info">
-          <div class="deck-card-title" title="${escapeHtml(d.title)}">${escapeHtml(d.title)}</div>
-          <div class="deck-card-sub">${escapeHtml(d.sub)}</div>
-        </div>
-        <button type="button" class="deck-btn" data-deck-id="${escapeHtml(d.id)}" ${d.disabled ? 'disabled' : ''}>
-          ${isAct ? 'Đang làm' : 'Làm ngay'}
-        </button>
-      `;
-      grid.appendChild(card);
-    });
-
-    grid.querySelectorAll('.deck-btn').forEach((btn) => {
-      btn.addEventListener('click', () => launchDeck(btn.dataset.deckId));
-    });
   }
 
   // ==================== SESSION ====================
-  function launchDeck(deckId) {
+  function launchDeck(deckId, { shuffleQuestions = false } = {}) {
     let pool = [];
     let title = '';
     let forceMode = state.mode;
 
     if (deckId === 'all') {
-      pool = state.shuffleQ ? shuffleArray(state.allQuestions) : [...state.allQuestions];
-      title = `Toàn bộ CK-TN (${pool.length} câu)`;
+      pool = shuffleQuestions ? shuffleArray(state.allQuestions) : [...state.allQuestions];
+      title = `Toàn bộ đề (${pool.length} câu)`;
     } else if (deckId === 'random25') {
       pool = shuffleArray(state.allQuestions).slice(0, 25);
       title = 'Thi thử 25 câu ngẫu nhiên';
     } else if (deckId === 'wrong') {
       pool = state.allQuestions.filter((q) => state.wrongIds.has(q.id));
+      if (shuffleQuestions) pool = shuffleArray(pool);
       title = 'Ôn câu hay sai';
       forceMode = 'practice';
     } else if (deckId.startsWith('topic:')) {
       const t = deckId.slice(6);
       pool = state.allQuestions.filter((q) => q.topic === t);
-      if (state.shuffleQ) pool = shuffleArray(pool);
+      if (shuffleQuestions) pool = shuffleArray(pool);
       title = t;
     }
 
@@ -182,7 +157,9 @@
     }
 
     state.activeDeck = deckId;
-    renderDeckGrid();
+    if (deckId !== 'wrong' && $('selectDeck')) {
+      $('selectDeck').value = deckId;
+    }
     startSession(pool, { title, mode: forceMode });
   }
 
@@ -190,9 +167,8 @@
     stopTimer();
     const questions = rawPool.map((q) => {
       const indexed = q.options.map((text, idx) => ({ text, isCorrect: idx === q.correctIndex }));
-      // Do not shuffle if options contain "Tất cả..." or "Cả hai..."
-      const hasAllOfAbove = q.options.some((o) => /tất cả|cả hai|không câu nào/i.test(o));
-      const finalOpts = state.shuffleOpt && !hasAllOfAbove ? shuffleArray(indexed) : indexed;
+      const hasFixedOrder = q.options.some((o) => /tất cả|cả hai|không câu nào/i.test(o));
+      const finalOpts = !hasFixedOrder ? shuffleArray(indexed) : indexed;
       return {
         ...q,
         shuffledOptions: finalOpts.map((o) => o.text),
@@ -220,10 +196,11 @@
     $('scoreBanner').style.display = 'none';
     $('filterBar').style.display = 'none';
     $('btnSidebarSubmit').classList.remove('hidden');
-    $('btnSidebarSubmit').textContent = mode === 'exam' ? 'Nộp bài' : 'Kết thúc & Thống kê';
+    $('btnSidebarSubmit').textContent = mode === 'exam' ? 'Nộp bài' : 'Xem tổng kết';
     $('btnToggleTimer').textContent = 'Tạm dừng';
     $('timerBox').classList.remove('timer-warning');
-    $('progressLabelText').textContent = mode === 'exam' ? 'Tiến độ (Thi thử)' : 'Tiến độ (Ôn tập)';
+    $('progressHint').textContent =
+      mode === 'exam' ? 'Chế độ Thi thử • Nộp bài để xem điểm' : 'Chọn đáp án để xem giải thích ngay';
 
     startTimer();
     renderWorkspace();
@@ -371,7 +348,6 @@
         <div class="question-meta">
           <span class="question-num-tag">Câu ${idx + 1}</span>
           <span class="question-chapter-tag">${escapeHtml(q.topic)}</span>
-          <span class="question-chapter-tag">${escapeHtml(q.label)} (đề gốc)</span>
         </div>
         <button type="button" class="btn-flag ${isFlagged ? 'active' : ''}" data-flag-idx="${idx}">
           ${isFlagged ? '★ Đã đánh dấu' : 'Đánh dấu'}
@@ -430,7 +406,7 @@
             Bạn đã trả lời <strong>${Object.keys(s.answers).length}/${s.questions.length}</strong> câu hỏi.
           </p>
           <button type="button" class="btn btn-primary" id="btnBottomSubmit" style="padding: 0.8rem 2.5rem;">
-            ${s.mode === 'exam' ? 'Nộp bài & Chấm điểm' : 'Kết thúc & Xem thống kê'}
+            ${s.mode === 'exam' ? 'Nộp bài & Chấm điểm' : 'Xem tổng kết điểm'}
           </button>`;
         container.appendChild(subCard);
         $('btnBottomSubmit').addEventListener('click', confirmSubmit);
@@ -620,9 +596,12 @@
     $('statTime').textContent = formatDuration(s.elapsedSeconds);
     $('btnRetrySessionWrong').classList.toggle('hidden', wrong + unanswered === 0);
 
+    const topicsArr = Object.values(topicStats);
+    $('topicAnalyticsSection').classList.toggle('hidden', topicsArr.length <= 1);
+
     const grid = $('topicAnalyticsGrid');
     grid.innerHTML = '';
-    Object.values(topicStats)
+    topicsArr
       .sort((a, b) => a.correct / a.total - b.correct / b.total)
       .forEach((item) => {
         const rate = Math.round((item.correct / item.total) * 100);
@@ -675,7 +654,6 @@
       .join('');
   }
 
-  // ==================== MODALS ====================
   function openModal(id) {
     if (id === 'historyModal') renderHistoryTable();
     $(id).classList.add('active');
@@ -683,11 +661,6 @@
 
   function closeModal(id) {
     $(id).classList.remove('active');
-  }
-
-  function closeAllModals() {
-    ['settingsModal', 'historyModal'].forEach(closeModal);
-    closeMobileSidebar();
   }
 
   function openMobileSidebar() {
@@ -707,18 +680,45 @@
       const cur = document.documentElement.getAttribute('data-theme') || 'light';
       applyTheme(cur === 'dark' ? 'light' : 'dark');
     });
-    $('btnOpenSettings').addEventListener('click', () => openModal('settingsModal'));
     $('btnHistory').addEventListener('click', () => openModal('historyModal'));
 
     document.querySelectorAll('[data-close-modal]').forEach((b) =>
       b.addEventListener('click', () => closeModal(b.dataset.closeModal))
     );
-    ['settingsModal', 'historyModal'].forEach((id) => {
-      $(id).addEventListener('click', (e) => {
-        if (e.target.id === id) closeModal(id);
+    $('historyModal').addEventListener('click', (e) => {
+      if (e.target.id === 'historyModal') closeModal('historyModal');
+    });
+
+    // Mode switch right on main bar
+    [$('btnModePractice'), $('btnModeExam')].forEach((b) => {
+      b.addEventListener('click', () => {
+        if (state.mode === b.dataset.mode) return;
+        state.mode = b.dataset.mode;
+        $('btnModePractice').classList.toggle('active', state.mode === 'practice');
+        $('btnModeExam').classList.toggle('active', state.mode === 'exam');
+        launchDeck(state.activeDeck);
+        showToast(state.mode === 'exam' ? 'Đã chuyển sang chế độ Thi thử' : 'Đã chuyển sang chế độ Ôn tập', 'info');
       });
     });
 
+    // Deck dropdown
+    $('selectDeck').addEventListener('change', (e) => {
+      launchDeck(e.target.value);
+    });
+
+    // Wrong deck retry
+    $('btnWrongDeck').addEventListener('click', () => {
+      launchDeck('wrong');
+      showToast('Đang ôn lại các câu hay sai', 'warning');
+    });
+
+    // Shuffle & restart
+    $('btnShuffleRestart').addEventListener('click', () => {
+      launchDeck(state.activeDeck, { shuffleQuestions: true });
+      showToast('Đã đảo thứ tự câu hỏi và làm mới đề!', 'success');
+    });
+
+    // View mode toggle
     $('btnViewList').addEventListener('click', () => {
       state.viewMode = 'list';
       $('btnViewList').classList.add('active');
@@ -763,20 +763,6 @@
       });
     });
 
-    [$('btnModePractice'), $('btnModeExam')].forEach((b) => {
-      b.addEventListener('click', () => {
-        state.mode = b.dataset.mode;
-        $('btnModePractice').classList.toggle('active', state.mode === 'practice');
-        $('btnModeExam').classList.toggle('active', state.mode === 'exam');
-      });
-    });
-    $('btnApplySettings').addEventListener('click', () => {
-      state.shuffleQ = $('chkShuffleQ').checked;
-      state.shuffleOpt = $('chkShuffleOpt').checked;
-      closeModal('settingsModal');
-      launchDeck(state.activeDeck);
-      showToast('Đã áp dụng cài đặt!', 'success');
-    });
     $('btnClearWrong').addEventListener('click', () => {
       if (!window.confirm('Xóa toàn bộ danh sách câu hay sai?')) return;
       state.wrongIds.clear();
@@ -795,11 +781,14 @@
     $('sidebarBackdrop').addEventListener('click', closeMobileSidebar);
 
     document.addEventListener('keydown', (e) => {
+      const tag = document.activeElement?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
       if (e.key === 'Escape') {
-        closeAllModals();
+        closeModal('historyModal');
+        closeMobileSidebar();
         return;
       }
-      if (['settingsModal', 'historyModal'].some((id) => $(id).classList.contains('active'))) return;
+      if ($('historyModal').classList.contains('active')) return;
       if (!state.session || state.viewMode !== 'focus') return;
 
       const key = e.key.toLowerCase();
