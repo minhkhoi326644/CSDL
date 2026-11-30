@@ -7,13 +7,50 @@
     HISTORY: 'ct180_csdl_history',
   };
 
+  function buildAllQuestions() {
+    const cktn = (Array.isArray(window.CSDL_QUESTIONS) ? window.CSDL_QUESTIONS : []).map((q) => ({
+      ...q,
+      id: `cktn_${q.id}`,
+      deck: 'cktn',
+    }));
+    const de01 = Array.isArray(window.CSDL_DE01) ? window.CSDL_DE01 : [];
+    const de02 = Array.isArray(window.CSDL_DE02) ? window.CSDL_DE02 : [];
+    const de03Raw = [
+      ...(Array.isArray(window.CSDL_DE03A) ? window.CSDL_DE03A : []),
+      ...(Array.isArray(window.CSDL_DE03B) ? window.CSDL_DE03B : []),
+    ];
+    // Deduplicate overlap between De_03A and De_03B by normalized question+options signature
+    const seenDe03 = new Set();
+    const de03 = de03Raw.filter((q) => {
+      const sig = `${(q.question || '').trim().toLowerCase()}|${(q.options || []).join('|').toLowerCase()}`;
+      if (seenDe03.has(sig)) return false;
+      seenDe03.add(sig);
+      return true;
+    });
+    const de04 = Array.isArray(window.CSDL_DE04) ? window.CSDL_DE04 : [];
+    const de05 = Array.isArray(window.CSDL_DE05) ? window.CSDL_DE05 : [];
+    const de06 = Array.isArray(window.CSDL_DE06) ? window.CSDL_DE06 : [];
+
+    return [...cktn, ...de01, ...de02, ...de03, ...de04, ...de05, ...de06];
+  }
+
+  const DECK_META = [
+    { id: 'de01', label: 'Đề 01 (CSDL 2)' },
+    { id: 'de02', label: 'Đề 02 (CSDL 2)' },
+    { id: 'de03', label: 'Đề 03 (CSDL 2)' },
+    { id: 'de04', label: 'Đề 04 (CSDL 2)' },
+    { id: 'de05', label: 'Đề 05 (CSDL 2)' },
+    { id: 'de06', label: 'Đề 06 (CSDL 2)' },
+    { id: 'cktn', label: 'Đề CK-TN' },
+  ];
+
   const state = {
-    allQuestions: Array.isArray(window.CSDL_QUESTIONS) ? window.CSDL_QUESTIONS : [],
+    allQuestions: buildAllQuestions(),
     wrongIds: new Set(),
     history: [],
     mode: 'practice', // 'practice' | 'exam'
     viewMode: 'list', // 'list' | 'focus'
-    activeDeck: 'all',
+    activeDeck: 'de01',
     session: null,
   };
 
@@ -112,19 +149,57 @@
 
   function populateDeckDropdown() {
     const select = $('selectDeck');
+    const deckCounts = new Map();
     const topicCounts = new Map();
-    state.allQuestions.forEach((q) => topicCounts.set(q.topic, (topicCounts.get(q.topic) || 0) + 1));
+    state.allQuestions.forEach((q) => {
+      deckCounts.set(q.deck, (deckCounts.get(q.deck) || 0) + 1);
+      topicCounts.set(q.topic, (topicCounts.get(q.topic) || 0) + 1);
+    });
 
-    select.innerHTML = `
-      <option value="all">Toàn bộ đề (${state.allQuestions.length} câu)</option>
-      <option value="random25">Đề thi thử ngẫu nhiên (25 câu)</option>
-    `;
+    if ($('brandSub')) {
+      $('brandSub').textContent = `${state.allQuestions.length} câu hỏi • 6 Đề CSDL 2 & Đề CK-TN kèm giải thích`;
+    }
+
+    select.innerHTML = '';
+
+    // Group 1: Individual exam decks
+    const grpDecks = document.createElement('optgroup');
+    grpDecks.label = 'Theo từng bộ đề';
+    DECK_META.forEach((d) => {
+      const cnt = deckCounts.get(d.id) || 0;
+      if (cnt === 0) return;
+      const opt = document.createElement('option');
+      opt.value = d.id;
+      opt.textContent = `${d.label} (${cnt} câu)`;
+      grpDecks.appendChild(opt);
+    });
+    select.appendChild(grpDecks);
+
+    // Group 2: Random mixed exams
+    const grpMix = document.createElement('optgroup');
+    grpMix.label = 'Đề tổng hợp ngẫu nhiên';
+    [
+      { value: 'random50', text: 'Thi thử ngẫu nhiên 50 câu (tổng hợp)' },
+      { value: 'random25', text: 'Thi thử ngẫu nhiên 25 câu (tổng hợp)' },
+      { value: 'all', text: `Toàn bộ ngân hàng (${state.allQuestions.length} câu)` },
+    ].forEach((item) => {
+      const opt = document.createElement('option');
+      opt.value = item.value;
+      opt.textContent = item.text;
+      grpMix.appendChild(opt);
+    });
+    select.appendChild(grpMix);
+
+    // Group 3: By Topic
+    const grpTopics = document.createElement('optgroup');
+    grpTopics.label = 'Luyện theo chuyên đề';
     for (const [topic, cnt] of topicCounts.entries()) {
       const opt = document.createElement('option');
       opt.value = `topic:${topic}`;
-      opt.textContent = `Chuyên đề: ${topic} (${cnt} câu)`;
-      select.appendChild(opt);
+      opt.textContent = `${topic} (${cnt} câu)`;
+      grpTopics.appendChild(opt);
     }
+    select.appendChild(grpTopics);
   }
 
   // ==================== SESSION ====================
@@ -133,9 +208,17 @@
     let title = '';
     let forceMode = state.mode;
 
-    if (deckId === 'all') {
+    const deckMeta = DECK_META.find((d) => d.id === deckId);
+    if (deckMeta) {
+      pool = state.allQuestions.filter((q) => q.deck === deckId);
+      if (shuffleQuestions) pool = shuffleArray(pool);
+      title = `${deckMeta.label} (${pool.length} câu)`;
+    } else if (deckId === 'all') {
       pool = shuffleQuestions ? shuffleArray(state.allQuestions) : [...state.allQuestions];
-      title = `Toàn bộ đề (${pool.length} câu)`;
+      title = `Toàn bộ ngân hàng (${pool.length} câu)`;
+    } else if (deckId === 'random50') {
+      pool = shuffleArray(state.allQuestions).slice(0, 50);
+      title = 'Thi thử 50 câu ngẫu nhiên';
     } else if (deckId === 'random25') {
       pool = shuffleArray(state.allQuestions).slice(0, 25);
       title = 'Thi thử 25 câu ngẫu nhiên';
@@ -815,7 +898,7 @@
   function init() {
     loadStorage();
     bindEvents();
-    launchDeck('all');
+    launchDeck('de01');
   }
 
   document.addEventListener('DOMContentLoaded', init);
