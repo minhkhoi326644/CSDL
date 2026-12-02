@@ -30,11 +30,13 @@
     const de04 = Array.isArray(window.CSDL_DE04) ? window.CSDL_DE04 : [];
     const de05 = Array.isArray(window.CSDL_DE05) ? window.CSDL_DE05 : [];
     const de06 = Array.isArray(window.CSDL_DE06) ? window.CSDL_DE06 : [];
+    const de07 = Array.isArray(window.CSDL_DE07) ? window.CSDL_DE07 : [];
 
-    return [...cktn, ...de01, ...de02, ...de03, ...de04, ...de05, ...de06];
+    return [...cktn, ...de01, ...de02, ...de03, ...de04, ...de05, ...de06, ...de07];
   }
 
   const DECK_META = [
+    { id: 'de07', label: 'Đề 07 (CT110H HK1 26-27 • Mới)' },
     { id: 'de01', label: 'Đề 01 (CSDL 2)' },
     { id: 'de02', label: 'Đề 02 (CSDL 2)' },
     { id: 'de03', label: 'Đề 03 (CSDL 2)' },
@@ -50,7 +52,7 @@
     history: [],
     mode: 'practice', // 'practice' | 'exam'
     viewMode: 'list', // 'list' | 'focus'
-    activeDeck: 'de01',
+    activeDeck: 'de07',
     session: null,
   };
 
@@ -157,7 +159,7 @@
     });
 
     if ($('brandSub')) {
-      $('brandSub').textContent = `${state.allQuestions.length} câu hỏi • 6 Đề CSDL 2 & Đề CK-TN kèm giải thích`;
+      $('brandSub').textContent = `${state.allQuestions.length} câu hỏi • 7 Đề CSDL & Đề CK-TN kèm giải thích`;
     }
 
     select.innerHTML = '';
@@ -898,7 +900,7 @@
   function init() {
     loadStorage();
     bindEvents();
-    launchDeck('de01');
+    launchDeck('de07');
   }
 
   document.addEventListener('DOMContentLoaded', init);
